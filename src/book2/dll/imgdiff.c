@@ -59,6 +59,10 @@ static int write_png(const char *fn, const uint8_t *px, int w, int h, int ch)
     return fclose(f) == 0;
 }
 
+#ifdef ESCJP_TEST
+int test_write_png(const char *fn, const uint8_t *px, int w, int h, int ch) { return write_png(fn, px, w, h, ch); }
+#endif
+
 /* diff: 差分 PNG のパス、name: gfx.pak の中の名前、out: 書き出し先。できたら 1 */
 /* 原作の PNG（メモリ上）に差分 PNG（XOR）をかけて out に書く。Book II は datapak（暗号化 zip）からゲームの
    ストリームで読んだものを渡す */

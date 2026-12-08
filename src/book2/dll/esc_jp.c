@@ -814,6 +814,55 @@ static void patch_font(uint32_t call, const char *file)
     logf("font %s (%d bytes) at %08x", file, n, call);
 }
 
+#ifdef ESCJP_TEST
+/* テスト用の画面撮り: ウインドウがほかの窓に隠れていても撮れるよう、SwapBuffers の直前に裏画面を読む。
+   Eschalon_JP\shot.req に出力先のパスを書くと、次のフレームを PNG に書いて req を消す（OpenGL 描画のとき） */
+int test_write_png(const char *fn, const uint8_t *px, int w, int h, int ch);
+typedef BOOL (WINAPI *Swap_t)(HDC);
+static Swap_t o_Swap;
+static BOOL WINAPI hk_Swap(HDC dc)
+{
+    char req[MAX_PATH], out[MAX_PATH]; FILE *f; int n;
+    sprintf(req, "%sshot.req", g_dir);
+    if ((f = fopen(req, "rb")) != 0) {
+        typedef void (WINAPI *RP_t)(int, int, int, int, unsigned, unsigned, void *);
+        typedef void (WINAPI *RB_t)(unsigned);
+        typedef void (WINAPI *PS_t)(unsigned, int);
+        HMODULE gl = GetModuleHandleA("opengl32.dll");
+        RP_t rp = gl ? (RP_t)GetProcAddress(gl, "glReadPixels") : 0;
+        RB_t rb = gl ? (RB_t)GetProcAddress(gl, "glReadBuffer") : 0;
+        PS_t ps = gl ? (PS_t)GetProcAddress(gl, "glPixelStorei") : 0;
+        RECT rc; int w, h, y; uint8_t *px, *fl;
+        n = (int)fread(out, 1, MAX_PATH - 1, f); fclose(f);
+        while (n > 0 && (out[n - 1] == '\r' || out[n - 1] == '\n' || out[n - 1] == ' ')) n--;
+        out[n] = 0;
+        GetClientRect(WindowFromDC(dc), &rc); w = rc.right; h = rc.bottom;
+        if (rp && rb && ps && w > 0 && h > 0) {
+            px = (uint8_t *)malloc(w * h * 3); fl = (uint8_t *)malloc(w * h * 3);
+            rb(0x0405); ps(0x0d05, 1);                   /* GL_BACK, GL_PACK_ALIGNMENT */
+            rp(0, 0, w, h, 0x1907, 0x1401, px);          /* GL_RGB, GL_UNSIGNED_BYTE */
+            for (y = 0; y < h; y++) memcpy(fl + y * w * 3, px + (h - 1 - y) * w * 3, w * 3);
+            test_write_png(out, fl, w, h, 3);
+            free(px); free(fl);
+        }
+        DeleteFileA(req);
+    }
+    return o_Swap(dc);
+}
+static void hook_swap(void)
+{
+    /* gdi32!SwapBuffers は遅延読み込みの中継（jmp [imp]）なので、実体の gdi32full 側の頭をフックする */
+    HMODULE m = LoadLibraryA("gdi32full.dll");
+    uint8_t *p = m ? (uint8_t *)GetProcAddress(m, "SwapBuffers") : 0;
+    if (!p) p = (uint8_t *)GetProcAddress(LoadLibraryA("gdi32.dll"), "SwapBuffers");
+    if (!p) return;
+    logf("SwapBuffers %p: %02x %02x %02x %02x %02x %02x %02x %02x", p, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+    if (!memcmp(p, "\x8b\xff\x55\x8b\xec", 5)) {
+        o_Swap = (Swap_t)hook((uint32_t)p, 5, "\x8b\xff\x55\x8b\xec", hk_Swap);
+    } else logf("SwapBuffers: unknown prologue");
+}
+#endif
+
 static void init(HMODULE mod)
 {
     char *s;
@@ -852,6 +901,9 @@ static void init(HMODULE mod)
     patch_font(0x4fee8b, "font_title.ttf");   /* kelt */
     patch_font(0x4feea8, "font_main.ttf");    /* bg */
     patch_font(0x4feec5, "font_main.ttf");    /* unifont */
+#ifdef ESCJP_TEST
+    hook_swap();
+#endif
     logf("init done");
 }
 

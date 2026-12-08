@@ -9,7 +9,7 @@ Steam 版「Eschalon」シリーズを日本語で遊べるようにする、非
 | タイトル | サイト | ダウンロード |
 | --- | --- | --- |
 | エスカロン ブックI（Eschalon: Book I） | https://higesho.github.io/eschalon-ja/book1/ | [book1-v1.1](https://github.com/higesho/eschalon-ja/releases/tag/book1-v1.1) の `EschalonBook1_JP.zip` |
-| エスカロン ブックII（Eschalon: Book II） | https://higesho.github.io/eschalon-ja/book2/ | [book2-v1.0](https://github.com/higesho/eschalon-ja/releases/tag/book2-v1.0) の `EschalonBook2_JP.zip` |
+| エスカロン ブックII（Eschalon: Book II） | https://higesho.github.io/eschalon-ja/book2/ | [book2-v1.1](https://github.com/higesho/eschalon-ja/releases/tag/book2-v1.1) の `EschalonBook2_JP.zip` |
 
 ## エスカロン ブックI
 
