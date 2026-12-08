@@ -290,9 +290,26 @@ static TextWidth_t o_TextWidth;
 static LoadFont_t o_LoadFont;
 static PakCreate_t o_PakCreate;
 
+/* セーブ一覧の日付 "08 Dec 2026  22:33:30" を "2026/12/08  22:33:30" で描く（セーブの中身は英語版のまま） */
+static BBString *fix_date(BBString *s)
+{
+    static const char *mon = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    uint16_t t[32]; int m, i, n = s->length;
+    const uint16_t *b = s->buf;
+    if (n < 11 || n > 30 || b[2] != ' ' || b[6] != ' ' || b[0] < '0' || b[0] > '9' || b[1] < '0' || b[1] > '9') return s;
+    for (i = 7; i < 11; i++) if (b[i] < '0' || b[i] > '9') return s;
+    for (m = 0; m < 12; m++) if (b[3] == mon[m * 3] && b[4] == mon[m * 3 + 1] && b[5] == mon[m * 3 + 2]) break;
+    if (m == 12) return s;
+    t[0] = b[7]; t[1] = b[8]; t[2] = b[9]; t[3] = b[10]; t[4] = '/';
+    t[5] = '0' + (m + 1) / 10; t[6] = '0' + (m + 1) % 10; t[7] = '/'; t[8] = b[0]; t[9] = b[1];
+    for (i = 11; i < n; i++) t[i - 1] = b[i];
+    return gc_str(t, n - 1);
+}
+
 static BBString *strip(BBString *s)
 {
     uint16_t tmp[4096]; int i, o = 0;
+    if (s && (void *)s != BBNULL && s->clas == STRCLS && s->length >= 11 && s->length <= 30 && s->buf[2] == ' ') s = fix_date(s);
     if (!s || s == BBNULL || s->length == 0 || s->length > 4096 || !has_wide(s)) return s;
     for (i = 0; i < s->length; i++) {
         uint16_t c = s->buf[i];
@@ -303,7 +320,55 @@ static BBString *strip(BBString *s)
     if (o == s->length) return s;
     return gc_str(tmp, o);
 }
+#ifdef ESCJP_TEST
+/* テスト用: 描いた文字列を drawn.txt に記録する（J=日本語を含む: x y 幅 英文の幅 / A=英字だけ）。はみ出し・未訳の確認用 */
+static FILE *g_drawn;
+static uint32_t g_seen[1 << 20];
+static int seen_add(uint32_t h)
+{
+    uint32_t i = h & ((1 << 20) - 1);
+    if (!h) h = 1;
+    while (g_seen[i]) { if (g_seen[i] == h) return 0; i = (i + 1) & ((1 << 20) - 1); }
+    g_seen[i] = h; return 1;
+}
+static void put_u8(FILE *f, const BBString *s)
+{
+    int i;
+    for (i = 0; i < s->length; i++) {
+        unsigned c = s->buf[i];
+        if (c == '\n') { fputs("\\n", f); continue; }
+        if (c < 0x80) fputc(c, f);
+        else if (c < 0x800) { fputc(0xc0 | (c >> 6), f); fputc(0x80 | (c & 63), f); }
+        else { fputc(0xe0 | (c >> 12), f); fputc(0x80 | ((c >> 6) & 63), f); fputc(0x80 | (c & 63), f); }
+    }
+}
+static BBString *latin_str(const uint8_t *p, int n);
+static void log_draw(BBString *s, float x, float y)
+{
+    int wide, i, alpha = 0, w, wen = -1; uint32_t h; Rev *r;
+    if (!g_drawn || !s || (void *)s == BBNULL || s->clas != STRCLS || s->length == 0 || s->length > 4000) return;
+    wide = has_wide(s);
+    if (!wide) {
+        for (i = 0; i + 2 < s->length; i++) {
+            uint16_t a = s->buf[i] | 32, b = s->buf[i + 1] | 32, c = s->buf[i + 2] | 32;
+            if (a >= 'a' && a <= 'z' && b >= 'a' && b <= 'z' && c >= 'a' && c <= 'z') { alpha = 1; break; }
+        }
+        if (!alpha) return;
+        if (!seen_add(hashw(s->buf, s->length))) return;
+        fprintf(g_drawn, "A\t%d\t%d\t-\t-\t", (int)x, (int)y); put_u8(g_drawn, s); fputc('\n', g_drawn); fflush(g_drawn);
+        return;
+    }
+    h = hashw(s->buf, s->length) ^ ((uint32_t)(int)x * 2654435761u) ^ ((uint32_t)(int)y * 40503u);
+    if (!seen_add(h)) return;
+    w = o_TextWidth(strip(s));
+    r = rev_get(s);
+    if (r) wen = o_TextWidth(latin_str(r->en, r->n));
+    fprintf(g_drawn, "J\t%d\t%d\t%d\t%d\t", (int)x, (int)y, w, wen); put_u8(g_drawn, s); fputc('\n', g_drawn); fflush(g_drawn);
+}
+static void __cdecl hk_DrawText(BBString *s, float x, float y) { log_draw(s, x, y); o_DrawText(strip(s), x, y); }
+#else
 static void __cdecl hk_DrawText(BBString *s, float x, float y) { o_DrawText(strip(s), x, y); }
+#endif
 static int __cdecl hk_TextWidth(BBString *s) { return o_TextWidth(strip(s)); }
 int imgdiff_build(const char *gamedir, const char *diff, const char *name, const char *out);
 static int url_has(void *url, const char *k)
@@ -639,6 +704,7 @@ static void init(HMODULE mod)
 #ifdef ESCJP_TEST
     {
         char lp[MAX_PATH]; sprintf(lp, "%slog.txt", g_dir); g_log = fopen(lp, "w");
+        sprintf(lp, "%sdrawn.txt", g_dir); g_drawn = fopen(lp, "w");
     }
 #endif
     map_init(&g_data); map_init(&g_exe);
