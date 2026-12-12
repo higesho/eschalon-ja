@@ -102,6 +102,10 @@ static int add_breaks(const uint16_t *in, int n, uint16_t *out, int color)
     uint16_t mark = 0;
     for (i = 0; i < n; i++) {
         uint16_t c = in[i];
+        /* 本と語りの画面は * を段落区切りとして読み、その直前の語（空白の後から * まで）を捨てる。
+           英文は「… *次の段落」の形なので、日本語でも * の前に区切りの空白を置く（描くときは strip で消える） */
+        if (!color && c == '*' && o > 0 && out[o - 1] != ' ' && out[o - 1] != '\n' && out[o - 1] != '|' &&
+            out[o - 1] != '"' && out[o - 1] != '(' && out[o - 1] != '*') out[o++] = ' ';
         if (c == ' ' || c == '|' || c == '\n') mark = 0;
         else if (color && is_marker(c) && i + 1 < n && in[i + 1] != ' ' && in[i + 1] != '|' && !is_marker(in[i + 1])) {
             /* 色の印は語の頭でだけ効くので、日本語の途中にあれば前で区切る */
