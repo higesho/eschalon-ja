@@ -10,6 +10,7 @@ Steam 版「Eschalon」シリーズを日本語で遊べるようにする、非
 | --- | --- | --- |
 | エスカロン ブックI（Eschalon: Book I） | https://higesho.github.io/eschalon-ja/book1/ | [book1-v1.1](https://github.com/higesho/eschalon-ja/releases/tag/book1-v1.1) の `EschalonBook1_JP.zip` |
 | エスカロン ブックII（Eschalon: Book II） | https://higesho.github.io/eschalon-ja/book2/ | [book2-v1.1](https://github.com/higesho/eschalon-ja/releases/tag/book2-v1.1) の `EschalonBook2_JP.zip` |
+| エスカロン ブックIII（Eschalon: Book III） | https://higesho.github.io/eschalon-ja/book3/ | [book3-v1.0](https://github.com/higesho/eschalon-ja/releases/tag/book3-v1.0) の `EschalonBook3_JP.zip` |
 
 ## エスカロン ブックI
 
@@ -33,6 +34,17 @@ Steam 版「Eschalon」シリーズを日本語で遊べるようにする、非
 
 確認した版: Steam 版（バージョン 1.05）
 
+## エスカロン ブックIII
+
+- Steam のストアページ: https://store.steampowered.com/app/257870/
+
+1. `EschalonBook3_JP.zip` の中の `winmm.dll` と `Eschalon_JP` フォルダを、ゲームのフォルダ（`eschalon_book_3.exe` があるフォルダ）に置きます。
+2. いつもどおり Steam から起動します。
+
+訳文は `Eschalon_JP\text.txt`（UTF-8、「種類<TAB>英語<TAB>日本語」）に入っていて、書き換えると次の起動から反映されます。
+
+確認した版: Steam 版（バージョン 1.021）
+
 ## 外し方
 
 ゲームのフォルダから `winmm.dll` を消せば英語版に戻ります。
@@ -47,4 +59,4 @@ Steam 版「Eschalon」シリーズを日本語で遊べるようにする、非
 - 日本語の表示に BIZ UDPゴシック（Copyright 2022 The BIZ UDGothic Project Authors）と Klee One（Copyright 2020 The Klee Project Authors）を使っています。どちらも SIL Open Font License 1.1 です。
 - PNG の読み込みに stb_image（Sean Barrett、パブリックドメイン）を使っています。
 - Eschalon は Basilisk Games の作品です。ゲームの画像・文章の権利は原作の権利者にあります。
-- このリポジトリの自作のプログラム（`src/book1/`・`src/book2/`、`stb_image.h` を除く）は MIT License です。
+- このリポジトリの自作のプログラム（`src/book1/`・`src/book2/`・`src/book3/`、`stb_image.h` を除く）は MIT License です。
