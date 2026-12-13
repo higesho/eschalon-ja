@@ -20,26 +20,33 @@
 void proxy_init(void);
 
 typedef struct BBString { void *clas; int refs; int length; uint16_t buf[1]; } BBString;
-#define STRCLS      ((void *)0x588060)
-#define BBEMPTY     ((BBString *)0x588040)
-#define BBNULL      ((void *)0x589f80)
-#define FN_FROMSHORTS 0x4be730   /* bbStringFromShorts(const ushort*, int) */
-#define FN_READSTREAM 0x4d51f3   /* ReadStream(url:Object) */
-#define FN_READSTREAM2 0x4ce46f  /* もう一つの ReadStream（LoadPixmap が使う） */
 
-#define A_DRAWTEXT   0x4e25f2
-#define A_TEXTWIDTH  0x4e3147
-#define A_LOADFONT   0x4e30cd
-#define A_READLINE   0x4cdaa9
-#define A_WRITELINE  0x4cdb75
-#define A_READSTR    0x4cdbf9
-#define A_WRITESTR   0x4cdc41
+/* アドレスは固定値を持たず、起動時に exe の code セクションをパターン検索して求める（sigs.h、resolve()） */
+static uint32_t g_strcls, g_bbempty, g_bbnull, g_strlo;
+static uint32_t g_fromshorts, g_readstream, g_readstream2, g_drawtext, g_textwidth, g_loadfont, g_loadtext;
+static uint32_t g_readline, g_writeline, g_readstr, g_writestr, g_contains, g_replace, g_dialog, g_slice, g_line;
+static uint32_t g_ra_tipdraw, g_ra_tipwidth;
+static uint32_t g_code_lo, g_code_hi, g_data_lo, g_data_hi;
+#define STRCLS      ((void *)g_strcls)
+#define BBEMPTY     ((BBString *)g_bbempty)
+#define BBNULL      ((void *)g_bbnull)
+#define FN_FROMSHORTS g_fromshorts   /* bbStringFromShorts(const ushort*, int) */
+#define FN_READSTREAM g_readstream   /* ReadStream(url:Object) */
+#define FN_READSTREAM2 g_readstream2 /* もう一つの ReadStream（LoadPixmap が使う） */
 
-#define CODE_LO 0x4cd000
-#define CODE_HI 0x578c1c
-#define DATA_LO 0x579000
-#define DATA_HI 0x6c8acc
-#define STR_LO 0x69c000   /* ゲーム本体の文字列はここから（下はモジュールと起動画面: 同じ文字列でも置き換えない） */
+#define A_DRAWTEXT   g_drawtext
+#define A_TEXTWIDTH  g_textwidth
+#define A_LOADFONT   g_loadfont
+#define A_READLINE   g_readline
+#define A_WRITELINE  g_writeline
+#define A_READSTR    g_readstr
+#define A_WRITESTR   g_writestr
+
+#define CODE_LO g_code_lo
+#define CODE_HI g_code_hi
+#define DATA_LO g_data_lo
+#define DATA_HI g_data_hi
+#define STR_LO  g_strlo   /* ゲーム本体の文字列はここから（下はモジュールと起動画面: 同じ文字列でも置き換えない）。最後の incbin フォントの後ろ */
 
 typedef BBString *(__cdecl *FromShorts_t)(const uint16_t *, int);
 typedef void *(__cdecl *ReadStream_t)(void *);
@@ -403,10 +410,10 @@ static void log_draw(BBString *s, float x, float y, void *ra)
     if (g_calls) { fprintf(g_calls, "%p\t", ra); put_u8(g_calls, s); fputc('\n', g_calls); fflush(g_calls); }
 }
 #endif
-/* 品物の説明（ツールチップ）は 1 文字ずつ描いて TextWidth(1 文字) だけ進む（0x553503 / 0x553522）。
+/* 品物の説明（ツールチップ）は 1 文字ずつ描いて TextWidth(1 文字) だけ進む（呼び出しの戻り先で見分ける。Steam 0x553503 / 0x553522）。
    日本語の後ろの区切りの空白は幅 0 にする（行全体を描くときに strip() で消しているのと同じ） */
-#define RA_TIP_DRAW  0x553503
-#define RA_TIP_WIDTH 0x553522
+#define RA_TIP_DRAW  g_ra_tipdraw
+#define RA_TIP_WIDTH g_ra_tipwidth
 static uint16_t g_tip1, g_tip2;
 static void __cdecl hk_DrawText(BBString *s, float x, float y)
 {
@@ -544,7 +551,7 @@ static BBString *from_bytes(const uint8_t *p, int n)
 }
 
 /* ファイルを丸ごと読む関数（char_ed_text.txt などはこちら）: 行ごとに辞書で訳す（改行はそのまま） */
-#define FN_LOADTEXT 0x4d2b8d
+#define FN_LOADTEXT g_loadtext
 typedef BBString *(__cdecl *LoadText_t)(void *);
 static LoadText_t o_LoadText;
 static BBString *__cdecl hk_LoadText(void *url)
@@ -655,9 +662,9 @@ static void patch_call(uint32_t site, uint32_t expect, void *fn)
     if (*(uint8_t *)site != 0xe8 || site + 5 + rel != expect) { logf("call site %08x differs", site); return; }
     wr32(site + 1, (uint32_t)fn - (site + 5));
 }
-/* Contains(hay, needle) 0x4bebb0: 名前の部分一致（"Mandrake" "Sword" など）は英語で調べる。
+/* Contains(hay, needle): 名前の部分一致（"Mandrake" "Sword" など）は英語で調べる。
    訳した文字列は英文に戻す（辞書にないものはそのまま） */
-#define FN_CONTAINS 0x4bebb0
+#define FN_CONTAINS g_contains
 typedef int (__cdecl *Contains_t)(BBString *, BBString *);
 static Contains_t o_Contains;
 static BBString *to_en(BBString *s)
@@ -672,20 +679,20 @@ static int __cdecl hk_Contains(BBString *hay, BBString *needle)
         return o_Contains(to_en(hay), to_en(needle));
     return o_Contains(hay, needle);
 }
-/* 会話ファイル名 = Replace(名前, " ", "_") 0x57617d → 小文字 → data/<名前>.txt。名前は英文に戻す */
-#define FN_REPLACE 0x4f7e57
+/* 会話ファイル名 = Replace(名前, " ", "_")（Steam 0x57617d）→ 小文字 → data/<名前>.txt。名前は英文に戻す */
+#define FN_REPLACE g_replace
 typedef BBString *(__cdecl *Replace_t)(BBString *, BBString *, BBString *);
 static BBString *__cdecl hk_ReplaceName(BBString *s, BBString *a, BBString *b)
 {
     return ((Replace_t)FN_REPLACE)(to_en(s), a, b);
 }
 
-/* ---------- 確認ダイアログ 0x5537b3(msg, b1, b2) ----------
+/* ---------- 確認ダイアログ Dialog(msg, b1, b2) ----------
    ボタンの頭文字がホットキー（Yes→Y）。日本語ラベルには英語の頭文字を「はい(Y)」と添え、
    ホットキーはその括弧の字から取る。頭文字の下線は日本語では意味がないので描かない */
-#define FN_DIALOG 0x5537b3
-#define FN_SLICE  0x4bec40   /* str[a..b] */
-#define FN_LINE   0x4e2422   /* DrawLine(x, y, x2, y2, last) */
+#define FN_DIALOG g_dialog
+#define FN_SLICE  g_slice    /* str[a..b] */
+#define FN_LINE   g_line     /* DrawLine(x, y, x2, y2, last) */
 typedef int (__cdecl *Dialog_t)(BBString *, BBString *, BBString *);
 typedef BBString *(__cdecl *Slice_t)(BBString *, int, int);
 typedef void (__cdecl *Line_t)(float, float, float, float, int);
@@ -723,18 +730,64 @@ static void __cdecl hk_Line(float x, float y, float x2, float y2, int last)
     if (x == x2) return;
     ((Line_t)FN_LINE)(x, y, x2, y2, last);
 }
+/* ---------- パターン検索 ---------- */
+#include "sigs.h"
+static uint32_t g_sig[S_COUNT];
+
+/* "55 89 e5 ?? ..." を code セクションから探す。一致がちょうど 1 か所なら 位置+off、なければ 0 */
+static uint32_t sig_find(const Sig *g)
+{
+    uint8_t b[256], m[256]; int n = 0; const char *p = g->pat; uint32_t a, hit = 0; int hits = 0, k = -1, i;
+    while (*p && n < 256) {
+        if (*p == ' ') { p++; continue; }
+        if (p[0] == '?') { b[n] = 0; m[n++] = 0; p += 2; continue; }
+        { char h[3]; h[0] = p[0]; h[1] = p[1]; h[2] = 0; b[n] = (uint8_t)strtoul(h, 0, 16); m[n++] = 1; p += 2; }
+    }
+    for (i = 0; i < n; i++) if (m[i]) { k = i; break; }
+    if (k < 0) return 0;
+    for (a = CODE_LO; a + n <= CODE_HI; a++) {
+        const uint8_t *c = (const uint8_t *)a;
+        if (c[k] != b[k]) continue;
+        for (i = 0; i < n; i++) if (m[i] && c[i] != b[i]) break;
+        if (i < n) continue;
+        if (++hits > 1) break;
+        hit = a;
+    }
+    if (hits != 1) { logf("sig %s: %d hits", g->name, hits); return 0; }
+    return hit + g->off;
+}
+static uint32_t call_target(uint32_t site)
+{
+    if (!site || site < CODE_LO || site + 5 > CODE_HI || *(uint8_t *)site != 0xe8) return 0;
+    return site + 5 + *(int32_t *)(site + 1);
+}
+/* a を含む関数の範囲（前後の "55 89 e5" = push ebp; mov ebp, esp で区切る） */
+static void func_range(uint32_t a, uint32_t *lo, uint32_t *hi)
+{
+    uint32_t p;
+    for (p = a; p > CODE_LO && memcmp((void *)p, "\x55\x89\xe5", 3); p--) ;
+    *lo = p;
+    for (p = a + 1; p + 3 <= CODE_HI && memcmp((void *)p, "\x55\x89\xe5", 3); p++) ;
+    *hi = p;
+}
+
 static void patch_dialog(void)
 {
-    static const uint32_t sl[] = { 0x554123, 0x5542ae, 0x554482, 0x5545d3, 0x5547b2, 0x554903, 0x554afc, 0x554c4d, 0x554df2,
-        0x554fe3, 0x555134 };
-    static const uint32_t ln[] = { 0x554198, 0x554323, 0x554507, 0x554658, 0x554837, 0x554988, 0x554b81, 0x554cd2, 0x554e67,
-        0x555068, 0x5551b9 };
-    int i;
+    uint32_t lo, hi, a; int nhot = 0, nsl = 0, nln = 0;
+    if (!g_dialog || !g_slice || !g_line) { logf("dialog: not found"); return; }
     o_Dialog = (Dialog_t)hook(FN_DIALOG, 6, "\x55\x89\xe5\x83\xec\x48", hk_Dialog);
     if (!o_Dialog) return;
-    patch_call(0x5538b1, FN_SLICE, hk_SliceHot);
-    patch_call(0x5538e6, FN_SLICE, hk_SliceHot);
-    for (i = 0; i < 11; i++) { patch_call(sl[i], FN_SLICE, hk_SliceDraw); patch_call(ln[i], FN_LINE, hk_Line); }
+    /* ダイアログ関数の中のボタン名（引数 2・3 = [ebp+0c]/[ebp+10]）の str[a..b]: 先の 2 つはホットキーの取り出し、残りは頭文字の切り出し（下線用）。
+       本文（[ebp+08]）を 1 文字ずつ切る呼び出しは触らない。DrawLine は下線 */
+    func_range(g_dialog + 1, &lo, &hi);
+    for (a = g_dialog + 5; a + 5 <= hi; a++) {
+        uint32_t t = call_target(a);
+        const uint8_t *q = (const uint8_t *)(a - 3);
+        int btn = q[0] == 0xff && q[1] == 0x75 && (q[2] == 0x0c || q[2] == 0x10);
+        if (t == g_slice && btn) { if (nhot < 2) { patch_call(a, FN_SLICE, hk_SliceHot); nhot++; } else { patch_call(a, FN_SLICE, hk_SliceDraw); nsl++; } a += 4; }
+        else if (t == g_line) { patch_call(a, FN_LINE, hk_Line); nln++; a += 4; }
+    }
+    logf("dialog: hot %d, slice %d, line %d", nhot, nsl, nln);   /* Steam 1.05: 2, 11, 11 */
 }
 
 /* ---------- exe の文字列リテラル ---------- */
@@ -813,6 +866,103 @@ static void patch_font(uint32_t call, const char *file)
     wr32(call - 9, (uint32_t)p);
     logf("font %s (%d bytes) at %08x", file, n, call);
 }
+/* incbin の登録「mov eax,末尾 / sub eax,先頭 / push eax / push 先頭 / push 名前 / call」を探し、名前でフォントを見分ける */
+static int bbs_eq(uint32_t a, const char *s)
+{
+    BBString *b = (BBString *)a; int i, n = (int)strlen(s);
+    if (a < DATA_LO || a + 12 > DATA_HI || b->clas != STRCLS || b->length != n) return 0;
+    for (i = 0; i < n; i++) if (b->buf[i] != (uint8_t)s[i]) return 0;
+    return 1;
+}
+static const struct { const char *name, *file; } g_fonts[] = {
+    { "resources/smallfont.ttf", "font_main.ttf" }, { "resources/celtic.ttf", "font_title.ttf" },
+    { "resources/kelt.ttf", "font_title.ttf" }, { "resources/bg.ttf", "font_main.ttf" }, { "resources/unifont.ttf", "font_main.ttf" } };
+#define NFONTS ((int)(sizeof g_fonts / sizeof g_fonts[0]))
+/* 見つけた登録の call の位置を返す（sites[i] は g_fonts[i]）。ends には各フォントのデータの末尾 */
+static int find_fonts(uint32_t *sites, uint32_t *ends)
+{
+    uint32_t a; int i, n = 0;
+    for (i = 0; i < NFONTS; i++) sites[i] = ends[i] = 0;
+    for (a = CODE_LO; a + 26 <= CODE_HI; a++) {
+        const uint8_t *c = (const uint8_t *)a;
+        if (c[0] != 0xb8 || c[5] != 0x2d || c[10] != 0x50 || c[11] != 0x68 || c[16] != 0x68 || c[21] != 0xe8) continue;
+        for (i = 0; i < NFONTS; i++)
+            if (!sites[i] && bbs_eq(*(uint32_t *)(c + 17), g_fonts[i].name)) { sites[i] = a + 21; ends[i] = *(uint32_t *)(c + 1); n++; break; }
+    }
+    return n;
+}
+static void patch_fonts(void)
+{
+    uint32_t sites[NFONTS], ends[NFONTS]; int i, n = find_fonts(sites, ends);
+    for (i = 0; i < NFONTS; i++) if (sites[i]) patch_font(sites[i], g_fonts[i].file);
+    logf("fonts: %d", n);   /* 5 */
+}
+
+/* ---------- アドレスを求める ---------- */
+static int section(const char *name, uint32_t *lo, uint32_t *hi)
+{
+    uint8_t *base = (uint8_t *)GetModuleHandleA(0);
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    IMAGE_SECTION_HEADER *s = IMAGE_FIRST_SECTION(nt); int i;
+    for (i = 0; i < nt->FileHeader.NumberOfSections; i++, s++)
+        if (!strncmp((char *)s->Name, name, 8)) { *lo = (uint32_t)base + s->VirtualAddress; *hi = *lo + s->Misc.VirtualSize; return 1; }
+    return 0;
+}
+static int resolve(void)
+{
+    uint32_t lo, hi, a; int i;
+    /* BlitzMax のコードは "code"、文字列リテラルは ".data"～"data" にある */
+    if (!section("code", &g_code_lo, &g_code_hi) || !section(".data", &g_data_lo, &hi) || !section("data", &lo, &g_data_hi)) {
+        logf("sections not found"); return 0;
+    }
+    for (i = 0; i < S_COUNT; i++) g_sig[i] = sig_find(&g_sigs[i]);
+    g_drawtext = g_sig[S_DRAWTEXT]; g_textwidth = g_sig[S_TEXTWIDTH]; g_loadfont = g_sig[S_LOADFONT];
+    g_readline = g_sig[S_READLINE]; g_writeline = g_sig[S_WRITELINE]; g_readstr = g_sig[S_READSTR]; g_writestr = g_sig[S_WRITESTR];
+    g_readstream = g_sig[S_READSTREAM]; g_loadtext = g_sig[S_LOADTEXT]; g_dialog = g_sig[S_DIALOG]; g_line = g_sig[S_LINE];
+    /* ReadLine がパターンで見つからないとき: TStream 系のメソッド表は ReadLine, WriteLine, ReadString, WriteString の順に並ぶ */
+    if (!g_readline && g_writeline && g_readstr && g_writestr) {
+        for (a = g_data_lo + 4; a + 12 <= g_data_hi; a += 4) {
+            uint32_t *v = (uint32_t *)a;
+            if (v[0] == g_writeline && v[1] == g_readstr && v[2] == g_writestr) {
+                uint32_t r = v[-1];
+                if (r >= g_code_lo && r + 3 <= g_code_hi && !memcmp((void *)r, "\x55\x89\xe5", 3)) { g_readline = r; logf("readline from vtable %08x", a - 4); }
+                break;
+            }
+        }
+    }
+    g_fromshorts = call_target(g_sig[S_CALL_FROMSHORTS]);
+    g_contains = call_target(g_sig[S_CALL_CONTAINS]);
+    g_slice = call_target(g_sig[S_SLICEHOT1]);
+    g_replace = call_target(g_sig[S_REPLACESITE]);
+    if (g_loadtext) g_readstream2 = call_target(g_loadtext + 0x0d);
+    if (g_drawtext && call_target(g_sig[S_TIPDRAW]) == g_drawtext) g_ra_tipdraw = g_sig[S_TIPDRAW] + 5;
+    if (g_textwidth && call_target(g_sig[S_TIPWIDTH]) == g_textwidth) g_ra_tipwidth = g_sig[S_TIPWIDTH] + 5;
+    /* データ: LoadText の cmp edi, bbNullObject / ダイアログ関数の中の mov [ebp-x], bbEmptyString（長さ 0 の文字列）/ 空文字列の先頭はクラス */
+    if (g_loadtext && !memcmp((void *)(g_loadtext + 0x17), "\x81\xff", 2)) g_bbnull = *(uint32_t *)(g_loadtext + 0x19);
+    if (g_dialog) {
+        func_range(g_dialog + 1, &lo, &hi);
+        for (a = g_dialog; a + 7 <= hi && !g_bbempty; a++) {
+            uint32_t v = *(uint32_t *)(a + 3);
+            if (*(uint8_t *)a == 0xc7 && *(uint8_t *)(a + 1) == 0x45 && v >= g_data_lo && v + 12 <= g_data_hi &&
+                ((BBString *)v)->length == 0 && ((BBString *)v)->refs == 0x40000000) g_bbempty = v;
+        }
+    }
+    if (g_bbempty) g_strcls = *(uint32_t *)g_bbempty;
+    if (g_strcls && (g_strcls < g_data_lo || g_strcls >= g_data_hi)) g_strcls = 0;
+    /* ゲーム本体の文字列は、最後の incbin フォントのデータの後ろから */
+    if (g_strcls) {
+        uint32_t sites[NFONTS], ends[NFONTS];
+        find_fonts(sites, ends);
+        for (i = 0; i < NFONTS; i++) if (ends[i] > g_strlo && ends[i] < g_data_hi) g_strlo = ends[i];
+    }
+    logf("code %08x-%08x data %08x-%08x strlo %08x", g_code_lo, g_code_hi, g_data_lo, g_data_hi, g_strlo);
+    for (i = 0; i < S_COUNT; i++) logf("  %-16s %08x", g_sigs[i].name, g_sig[i]);
+    logf("  fromshorts %08x contains %08x slice %08x replace %08x rs2 %08x tip %08x %08x strcls %08x empty %08x null %08x",
+        g_fromshorts, g_contains, g_slice, g_replace, g_readstream2, g_ra_tipdraw, g_ra_tipwidth, g_strcls, g_bbempty, g_bbnull);
+    /* 文字列の作成・描画・読み書きが揃わなければ何もしない（英語のまま） */
+    return g_strcls && g_bbempty && g_bbnull && g_strlo && g_fromshorts && g_drawtext && g_textwidth &&
+        g_readline && g_writeline && g_readstr && g_writestr;
+}
 
 #ifdef ESCJP_TEST
 /* テスト用の画面撮り: ウインドウがほかの窓に隠れていても撮れるよう、SwapBuffers の直前に裏画面を読む。
@@ -870,8 +1020,6 @@ static void init(HMODULE mod)
     s = strrchr(g_dir, '\\'); if (s) s[1] = 0;
     strcat(g_dir, "Eschalon_JP\\");
     if (GetFileAttributesA(g_dir) == INVALID_FILE_ATTRIBUTES) return;   /* フォルダがなければ英語のまま */
-    /* exe の確認（Steam 版 1.05） */
-    if (memcmp((void *)A_DRAWTEXT, "\x55\x89\xe5\x8b\x55\x08\xd9\x45\x0c", 9)) return;
 #ifdef ESCJP_TEST
     {
         char lp[MAX_PATH]; sprintf(lp, "%slog.txt", g_dir); g_log = fopen(lp, "w");
@@ -879,28 +1027,26 @@ static void init(HMODULE mod)
         sprintf(lp, "%scalls.txt", g_dir); g_calls = fopen(lp, "w");
     }
 #endif
+    if (!resolve()) { logf("resolve failed: English"); return; }
     map_init(&g_data); map_init(&g_exe);
     g_rev = (Rev **)calloc(g_nrev, sizeof(Rev *));
     load_text();
     patch_literals();
     patch_dialog();
-    o_Contains = (Contains_t)hook(FN_CONTAINS, 5, "\x55\x89\xe5\x6a\x00", hk_Contains);
-    patch_call(0x57617d, FN_REPLACE, hk_ReplaceName);
+    if (FN_CONTAINS) o_Contains = (Contains_t)hook(FN_CONTAINS, 5, "\x55\x89\xe5\x6a\x00", hk_Contains);
+    if (FN_REPLACE && g_sig[S_REPLACESITE]) patch_call(g_sig[S_REPLACESITE], FN_REPLACE, hk_ReplaceName);
     o_DrawText = (DrawText_t)hook(A_DRAWTEXT, 6, "\x55\x89\xe5\x8b\x55\x08", hk_DrawText);
     o_TextWidth = (TextWidth_t)hook(A_TEXTWIDTH, 6, "\x55\x89\xe5\x83\xec\x0c", hk_TextWidth);
-    o_LoadFont = (LoadFont_t)hook(A_LOADFONT, 6, "\x55\x89\xe5\x8b\x4d\x08", hk_LoadFont);
-    o_ReadStream = (ReadStream_t)hook(FN_READSTREAM, 6, "\x55\x89\xe5\x8b\x45\x08", hk_ReadStream);
-    o_ReadStream2 = (ReadStream_t)hook(FN_READSTREAM2, 6, "\x55\x89\xe5\x8b\x45\x08", hk_ReadStream2);
-    o_LoadText = (LoadText_t)hook(FN_LOADTEXT, 6, "\x55\x89\xe5\x83\xec\x10", hk_LoadText);
-    if (!memcmp((void *)A_READLINE, "\x55\x89\xe5\x83\xec\x08", 6)) jmp_to(A_READLINE, hk_ReadLine);
-    if (!memcmp((void *)A_WRITELINE, "\x55\x89\xe5\x83\xec\x04", 6)) jmp_to(A_WRITELINE, hk_WriteLine);
-    if (!memcmp((void *)A_READSTR, "\x55\x89\xe5\x83\xec\x04", 6)) jmp_to(A_READSTR, hk_ReadString);
-    if (!memcmp((void *)A_WRITESTR, "\x55\x89\xe5\x53\x56\x57", 6)) jmp_to(A_WRITESTR, hk_WriteString);
-    patch_font(0x4fee51, "font_main.ttf");    /* smallfont */
-    patch_font(0x4fee6e, "font_title.ttf");   /* celtic */
-    patch_font(0x4fee8b, "font_title.ttf");   /* kelt */
-    patch_font(0x4feea8, "font_main.ttf");    /* bg */
-    patch_font(0x4feec5, "font_main.ttf");    /* unifont */
+    if (A_LOADFONT) o_LoadFont = (LoadFont_t)hook(A_LOADFONT, 6, "\x55\x89\xe5\x8b\x4d\x08", hk_LoadFont);
+    if (FN_READSTREAM) o_ReadStream = (ReadStream_t)hook(FN_READSTREAM, 6, "\x55\x89\xe5\x8b\x45\x08", hk_ReadStream);
+    if (FN_READSTREAM2) o_ReadStream2 = (ReadStream_t)hook(FN_READSTREAM2, 6, "\x55\x89\xe5\x8b\x45\x08", hk_ReadStream2);
+    if (FN_LOADTEXT) o_LoadText = (LoadText_t)hook(FN_LOADTEXT, 6, "\x55\x89\xe5\x83\xec\x10", hk_LoadText);
+    /* 4 つとも丸ごと置き換える（元の処理は呼ばない）ので、関数の頭であることだけ確かめる */
+    if (!memcmp((void *)A_READLINE, "\x55\x89\xe5", 3)) jmp_to(A_READLINE, hk_ReadLine);
+    if (!memcmp((void *)A_WRITELINE, "\x55\x89\xe5", 3)) jmp_to(A_WRITELINE, hk_WriteLine);
+    if (!memcmp((void *)A_READSTR, "\x55\x89\xe5", 3)) jmp_to(A_READSTR, hk_ReadString);
+    if (!memcmp((void *)A_WRITESTR, "\x55\x89\xe5", 3)) jmp_to(A_WRITESTR, hk_WriteString);
+    patch_fonts();
 #ifdef ESCJP_TEST
     hook_swap();
 #endif

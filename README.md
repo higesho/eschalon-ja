@@ -9,7 +9,7 @@ Steam 版「Eschalon」シリーズを日本語で遊べるようにする、非
 | タイトル | サイト | ダウンロード |
 | --- | --- | --- |
 | エスカロン ブックI（Eschalon: Book I） | https://higesho.github.io/eschalon-ja/book1/ | [book1-v1.3](https://github.com/higesho/eschalon-ja/releases/tag/book1-v1.3) の `EschalonBook1_JP.zip` |
-| エスカロン ブックII（Eschalon: Book II） | https://higesho.github.io/eschalon-ja/book2/ | [book2-v1.1](https://github.com/higesho/eschalon-ja/releases/tag/book2-v1.1) の `EschalonBook2_JP.zip` |
+| エスカロン ブックII（Eschalon: Book II） | https://higesho.github.io/eschalon-ja/book2/ | [book2-v1.2](https://github.com/higesho/eschalon-ja/releases/tag/book2-v1.2) の `EschalonBook2_JP.zip` |
 | エスカロン ブックIII（Eschalon: Book III） | https://higesho.github.io/eschalon-ja/book3/ | [book3-v1.1](https://github.com/higesho/eschalon-ja/releases/tag/book3-v1.1) の `EschalonBook3_JP.zip` |
 
 ## エスカロン ブックI
@@ -32,7 +32,7 @@ Steam 版「Eschalon」シリーズを日本語で遊べるようにする、非
 
 訳文は `Eschalon_JP\text.txt`（UTF-8、「種類<TAB>英語<TAB>日本語」）に入っていて、書き換えると次の起動から反映されます。
 
-確認した版: Steam 版（バージョン 1.05）、GOG 版（バージョン 1.06）
+確認した版: Steam 版（バージョン 1.05）
 
 ## エスカロン ブックIII
 
