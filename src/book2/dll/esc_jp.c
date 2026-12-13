@@ -584,6 +584,9 @@ static BBString *__cdecl hk_LoadText(void *url)
     return res;
 }
 
+#ifdef ESCJP_TEST
+static int memmem_s(const uint8_t *p, int n, const char *k) { int m = (int)strlen(k), i; for (i = 0; i + m <= n; i++) if (!memcmp(p + i, k, m)) return 1; return 0; }
+#endif
 static BBString *__cdecl hk_ReadLine(void *self)
 {
     static uint8_t *buf; static int cap;
@@ -597,6 +600,9 @@ static BBString *__cdecl hk_ReadLine(void *self)
         if (n == cap) { cap *= 2; buf = (uint8_t *)realloc(buf, cap); }
         buf[n++] = ch;
     }
+#ifdef ESCJP_TEST
+    if (n > 10 && memmem_s(buf, n, "drop_item")) logf("ReadLine %.*s -> %s", n, buf, map_get(&g_data, buf, n) ? "jp" : "en");
+#endif
     return from_bytes(buf, n);
 }
 static BBString *__cdecl hk_ReadString(void *self, int n)
