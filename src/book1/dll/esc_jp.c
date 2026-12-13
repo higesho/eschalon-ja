@@ -469,6 +469,9 @@ static BBString *__cdecl hk_ReadLine(void *self)
         if (n == cap) { cap *= 2; buf = (uint8_t *)realloc(buf, cap); }
         buf[n++] = ch;
     }
+#ifdef ESCJP_TEST
+    if (n > 10 && !memcmp(buf, "drop_item", 9)) logf("ReadLine %.*s -> %s", n, buf, map_get(&g_data, buf, n) ? "jp" : "en");
+#endif
     return from_bytes(buf, n);
 }
 static BBString *__cdecl hk_ReadString(void *self, int n)
