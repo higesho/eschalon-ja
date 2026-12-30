@@ -552,12 +552,25 @@ static BBString *__cdecl hk_Mid(BBString *s, int start, int len)
     }
     return ((Mid_t)FN_MID)(s, start, len);
 }
-/* アイテム名の部分一致（"Mace" など）: 名前を英文に戻して調べる */
+/* アイテム名の部分一致（"Mace" など）: 名前を英文に戻して調べる。
+   探す側の語も、訳されているもの（"Wizard's Hat"、"Harpoon" など）は英文に戻す */
 static int __cdecl hk_Instr(BBString *hay, BBString *needle, int start)
 {
     Rev *r = (hay && hay != (BBString *)BBNULL && hay->length) ? rev_get(hay) : 0;
     if (r) hay = latin_str(r->en, r->n);
+    r = (needle && needle != (BBString *)BBNULL && needle->length) ? rev_get(needle) : 0;
+    if (r) needle = latin_str(r->en, r->n);
     return ((Instr_t)FN_INSTR)(hay, needle, start);
+}
+/* 効果音 PlaySfx(名前): "sound/" + 名前 + ".wav" を読む。"Cursed" は状態の名前（表示する）と効果音の名前を兼ねていて、
+   訳したままだと音が見つからず、空の音を鳴らそうとして落ちる。英文に戻して渡す */
+typedef int (__cdecl *PlaySfx_t)(BBString *);
+static PlaySfx_t o_PlaySfx;
+static int __cdecl hk_PlaySfx(BBString *s)
+{
+    Rev *r = (s && s != (BBString *)BBNULL && s->length && has_wide(s)) ? rev_get(s) : 0;
+    if (r) { logf("PlaySfx %.*s", r->n, r->en); s = latin_str(r->en, r->n); }
+    return o_PlaySfx(s);
 }
 static void patch_call(uint32_t site, uint32_t expect, void *fn)
 {
@@ -721,6 +734,15 @@ static void patch_narrlen(void)
     logf("narrlen: %d %d", a != 0, b != 0);
 }
 
+/* 本・手紙の「続き」: 1 ページは 21 行なのに、原作は 先頭行+22 < 行数 のときだけ「続き」にする。
+   行数がちょうど 21 の倍数+1 だと最後の 1 行が読めないので、+21 に直す（add eax, 16h → 15h） */
+static void patch_narrpage(void)
+{
+    uint32_t a = g_sig[S_NARRPAGE];
+    if (a && !memcmp((void *)a, "\x83\xc0\x16\x3b\x45", 5)) wr(a + 2, "\x15", 1); else a = 0;
+    logf("narrpage: %d", a != 0);
+}
+
 static void patch_name_calls(void)
 {
     static const int grp[] = { S_INSTRGRP1, S_INSTRGRP2 };
@@ -752,7 +774,12 @@ static int patch_literals(void)
         BBString *s = (BBString *)a; int i, ok = 1; Ent *e;
         if (s->clas != STRCLS || s->refs != 0x7fffffff || s->length <= 0 || s->length > 30000) continue;
         if (a + 12 + 2 * s->length > DATA_HI) continue;
-        for (i = 0; i < s->length; i++) { if (s->buf[i] > 0xff) { ok = 0; break; } tmp[i] = (uint8_t)s->buf[i]; }
+        /* 曲がった引用符など（U+2010-2027）は、辞書の英文と同じく下位バイトにして引く */
+        for (i = 0; i < s->length; i++) {
+            uint16_t c = s->buf[i];
+            if (c > 0xff && !(c >= 0x2010 && c <= 0x2027)) { ok = 0; break; }
+            tmp[i] = (uint8_t)c;
+        }
         if (!ok) continue;
         e = map_get(&g_exe, tmp, s->length);
         if (!e || np >= 4096) continue;
@@ -887,6 +914,55 @@ static int resolve(void)
         g_readline && g_writeline && g_readstr && g_writestr;
 }
 
+#ifdef ESCJP_TEST
+/* テスト用の画面撮り: ウインドウがほかの窓に隠れていても撮れるよう、SwapBuffers の直前に裏画面を読む。
+   Eschalon_JP\shot.req に出力先のパスを書くと、次のフレームを PNG に書いて req を消す（OpenGL 描画のとき） */
+int test_write_png(const char *fn, const uint8_t *px, int w, int h, int ch);
+typedef BOOL (WINAPI *Swap_t)(HDC);
+static Swap_t o_Swap;
+static BOOL WINAPI hk_Swap(HDC dc)
+{
+    char req[MAX_PATH], out[MAX_PATH]; FILE *f; int n;
+    sprintf(req, "%sshot.req", g_dir);
+    if ((f = fopen(req, "rb")) != 0) {
+        typedef void (WINAPI *RP_t)(int, int, int, int, unsigned, unsigned, void *);
+        typedef void (WINAPI *RB_t)(unsigned);
+        typedef void (WINAPI *PS_t)(unsigned, int);
+        HMODULE gl = GetModuleHandleA("opengl32.dll");
+        RP_t rp = gl ? (RP_t)GetProcAddress(gl, "glReadPixels") : 0;
+        RB_t rb = gl ? (RB_t)GetProcAddress(gl, "glReadBuffer") : 0;
+        PS_t ps = gl ? (PS_t)GetProcAddress(gl, "glPixelStorei") : 0;
+        RECT rc; int w, h, y; uint8_t *px, *fl;
+        n = (int)fread(out, 1, MAX_PATH - 1, f); fclose(f);
+        while (n > 0 && (out[n - 1] == '\r' || out[n - 1] == '\n' || out[n - 1] == ' ')) n--;
+        out[n] = 0;
+        GetClientRect(WindowFromDC(dc), &rc); w = rc.right; h = rc.bottom;
+        if (rp && rb && ps && w > 0 && h > 0) {
+            px = (uint8_t *)malloc(w * h * 3); fl = (uint8_t *)malloc(w * h * 3);
+            rb(0x0405); ps(0x0d05, 1);                   /* GL_BACK, GL_PACK_ALIGNMENT */
+            rp(0, 0, w, h, 0x1907, 0x1401, px);          /* GL_RGB, GL_UNSIGNED_BYTE */
+            for (y = 0; y < h; y++) memcpy(fl + y * w * 3, px + (h - 1 - y) * w * 3, w * 3);
+            test_write_png(out, fl, w, h, 3);
+            free(px); free(fl);
+        }
+        DeleteFileA(req);
+    }
+    return o_Swap(dc);
+}
+static void hook_swap(void)
+{
+    /* gdi32!SwapBuffers は遅延読み込みの中継（jmp [imp]）なので、実体の gdi32full 側の頭をフックする */
+    HMODULE m = LoadLibraryA("gdi32full.dll");
+    uint8_t *p = m ? (uint8_t *)GetProcAddress(m, "SwapBuffers") : 0;
+    if (!p) p = (uint8_t *)GetProcAddress(LoadLibraryA("gdi32.dll"), "SwapBuffers");
+    if (!p) return;
+    logf("SwapBuffers %p: %02x %02x %02x %02x %02x %02x %02x %02x", p, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+    if (!memcmp(p, "\x8b\xff\x55\x8b\xec", 5)) {
+        o_Swap = (Swap_t)hook((uint32_t)p, 5, "\x8b\xff\x55\x8b\xec", hk_Swap);
+    } else logf("SwapBuffers: unknown prologue");
+}
+#endif
+
 static void init(HMODULE mod)
 {
     char *s;
@@ -908,6 +984,8 @@ static void init(HMODULE mod)
     patch_name_calls();
     patch_dialog();
     patch_narrlen();
+    patch_narrpage();
+    if (g_sig[S_PLAYSFX]) o_PlaySfx = (PlaySfx_t)hook(g_sig[S_PLAYSFX], 6, "\x55\x89\xe5\x53\x56\x57", hk_PlaySfx);
     o_DrawText = (DrawText_t)hook(A_DRAWTEXT, 6, "\x55\x89\xe5\x8b\x55\x08", hk_DrawText);
     o_TextWidth = (TextWidth_t)hook(A_TEXTWIDTH, 6, "\x55\x89\xe5\x83\xec\x0c", hk_TextWidth);
     if (A_LOADFONT) o_LoadFont = (LoadFont_t)hook(A_LOADFONT, 6, "\x55\x89\xe5\x8b\x4d\x08", hk_LoadFont);
@@ -918,6 +996,9 @@ static void init(HMODULE mod)
     if (!memcmp((void *)A_READSTR, "\x55\x89\xe5", 3)) jmp_to(A_READSTR, hk_ReadString);
     if (!memcmp((void *)A_WRITESTR, "\x55\x89\xe5", 3)) jmp_to(A_WRITESTR, hk_WriteString);
     patch_fonts();
+#ifdef ESCJP_TEST
+    hook_swap();
+#endif
     logf("init done");
 }
 

@@ -63,6 +63,8 @@ SIGS = [
     ('INSTRGRP1', 0x4b4382, None), ('INSTRGRP2', 0x4dd7db, None),
     # 物語文（narrative）を大きな窓で出すかの長さ判定（cmp [eax+8], 600 / mov eax,[eax+8]; cmp eax, 600）
     ('NARRLEN1', 0x4c6bd4, None), ('NARRLEN2', 0x4c6c3d, None),
+    # 本・手紙の「続き」の判定（add eax, 16h; cmp eax, 行数; jge）／効果音 PlaySfx(名前) の先頭
+    ('NARRPAGE', 0x4c6f7f, (0,)), ('PLAYSFX', 0x4d26b6, (0,)),
     # 即値（データのアドレス）を持つ命令の位置
 ]
 
