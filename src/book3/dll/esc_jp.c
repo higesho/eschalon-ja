@@ -671,10 +671,50 @@ static void patch_call(uint32_t site, uint32_t expect, void *fn)
 #define FN_CONTAINS g_contains
 typedef int (__cdecl *Contains_t)(BBString *, BBString *);
 static Contains_t o_Contains;
+/* 差し替えた exe のリテラルは、どの英文から作ったかを番地で引く。同じ訳になる別の英文（剣 = Sword / Swords、弓 = Bow / Bow Weapons）を取り違えない */
+typedef struct Lit { struct Lit *next; Ent *e; } Lit;
+static Lit *g_lit[4096];
+#define LITH(p) (((uint32_t)(p) >> 3) & 4095)
+static void lit_put(Ent *e) { Lit *l = (Lit *)malloc(sizeof(Lit)); l->e = e; l->next = g_lit[LITH(e->jp)]; g_lit[LITH(e->jp)] = l; }
+static Ent *lit_get(BBString *s)
+{
+    Lit *l;
+    for (l = g_lit[LITH(s)]; l; l = l->next) if (l->e->jp == s) return l->e;
+    return 0;
+}
+/* 品名は「銅の 」＋「鎖頭巾」のように材質や魔力の接頭辞を実行時につなぐので、丸ごとでは表に無い。
+   登録済みの訳だけで端から端まで区切れるときに、それぞれの英文をつないで返す（長い一致を先に試す） */
+static int en_split(const uint16_t *p, int n, uint8_t *out, int o, int cap, int depth)
+{
+    int k;
+    if (n == 0) return o;
+    if (depth >= 4) return -1;
+    for (k = n; k >= 1; k--) {
+        uint32_t h = hashw(p, k); Rev *r;
+        for (r = g_rev[h & (g_nrev - 1)]; r; r = r->next)
+            if (r->h == h && r->jp->length == k && !memcmp(r->jp->buf, p, 2 * k)) break;
+        if (r && o + r->n <= cap) {
+            int q;
+            memcpy(out + o, r->en, r->n);
+            q = en_split(p + k, n - k, out, o + r->n, cap, depth + 1);
+            if (q >= 0) return q;
+        }
+    }
+    return -1;
+}
 static BBString *to_en(BBString *s)
 {
+    Ent *e = (s && s != (BBString *)BBNULL) ? lit_get(s) : 0;
+    if (e) return latin_str(e->key, e->n);
+    {
     Rev *r = (s && s != (BBString *)BBNULL && s->length && has_wide(s)) ? rev_get(s) : 0;
-    return r ? latin_str(r->en, r->n) : s;
+    if (r) return latin_str(r->en, r->n);
+    if (s && s != (BBString *)BBNULL && s->length > 1 && s->length <= 96 && has_wide(s)) {
+        uint8_t en[256]; int n = en_split(s->buf, s->length, en, 0, sizeof en, 0);
+        if (n > 0) return latin_str(en, n);
+    }
+    return s;
+    }
 }
 static int __cdecl hk_Contains(BBString *hay, BBString *needle)
 {
@@ -683,6 +723,18 @@ static int __cdecl hk_Contains(BBString *hay, BBString *needle)
         return o_Contains(to_en(hay), to_en(needle));
     return o_Contains(hay, needle);
 }
+/* 品名の部分一致には Find(品名, 語, 0) を直接呼ぶ所もある（投げる武器の絵、頭の防具の絵、錬金に使える魔油の判定）。両方を英文に戻して比べる。
+   Find は本文の位置の計算にも使われるので、関数の入口ではなく呼び出しごとに差し替える */
+typedef int (__cdecl *Find_t)(BBString *, BBString *, int);
+static uint32_t g_find;
+static int __cdecl hk_Find(BBString *hay, BBString *needle, int start)
+{
+    return ((Find_t)g_find)(to_en(hay), to_en(needle), start);
+}
+/* 効果音 PlaySfx(名前): "sound/" + 名前 + ".wav" を読む。"Cursed" は状態の名前（表示する）と効果音の名前を兼ねているので、英文に戻して渡す */
+typedef int (__cdecl *PlaySfx_t)(BBString *);
+static PlaySfx_t o_PlaySfx;
+static int __cdecl hk_PlaySfx(BBString *s) { return o_PlaySfx(to_en(s)); }
 /* 会話ファイル名 = Replace(名前, " ", "_") 0x558cc8 → 小文字 → data/<名前>.txt。名前は英文に戻す */
 #define FN_REPLACE g_replace
 typedef BBString *(__cdecl *Replace_t)(BBString *, BBString *, BBString *);
@@ -797,6 +849,18 @@ static void patch_dialog(void)
     logf("dialog: hot %d, slice %d, line %d", nhot, nsl, nln);   /* Steam 1.021: 2, 11, 11 */
 }
 
+static void patch_finds(void)
+{
+    static const struct { int sig, len; } grp[] = { { S_FINDGRP1, 0x1c0 }, { S_FINDGRP2, 0x60 }, { S_FINDDEMON, 5 } };
+    int i, n = 0; uint32_t a;
+    g_find = call_target(g_sig[S_FINDGRP2]);
+    if (!g_find || !g_sig[S_FINDGRP1]) { logf("find: not found"); return; }
+    for (i = 0; i < 3; i++)
+        for (a = g_sig[grp[i].sig]; a && a < g_sig[grp[i].sig] + grp[i].len; a++)
+            if (call_target(a) == g_find) { patch_call(a, g_find, hk_Find); n++; a += 4; }
+    logf("find: %d sites", n);   /* Steam: どちらも 14 */
+}
+
 /* ---------- exe の文字列リテラル ---------- */
 static int patch_literals(void)
 {
@@ -813,7 +877,7 @@ static int patch_literals(void)
         if (!ok) continue;
         e = map_get(&g_exe, tmp, s->length);
         if (!e || np >= 4096) continue;
-        pairs[np].from = a; pairs[np].to = (uint32_t)e->jp; np++;
+        pairs[np].from = a; pairs[np].to = (uint32_t)e->jp; np++; lit_put(e);
     }
     /* アドレス → 置換先の表（data 範囲を 2 バイト単位で引く） */
     mark = (uint8_t *)calloc((DATA_HI - DATA_LO) / 2 + 1, 1);
@@ -1024,6 +1088,8 @@ static void init(HMODULE mod)
     load_text();
     patch_literals();
     patch_dialog();
+    patch_finds();
+    if (g_sig[S_PLAYSFX]) o_PlaySfx = (PlaySfx_t)hook(g_sig[S_PLAYSFX], 6, "\x55\x89\xe5\x83\xec\x08", hk_PlaySfx);
     if (FN_CONTAINS) o_Contains = (Contains_t)hook(FN_CONTAINS, 7, "\x83\xec\x0c\x8b\x44\x24\x14", hk_Contains);
     if (FN_REPLACE && g_sig[S_REPLACENAME]) patch_call(g_sig[S_REPLACENAME], FN_REPLACE, hk_ReplaceName);
     o_DrawText = (DrawText_t)hook(A_DRAWTEXT, 6, "\x55\x89\xe5\x8b\x55\x08", hk_DrawText);

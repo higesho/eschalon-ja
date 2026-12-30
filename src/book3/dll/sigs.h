@@ -21,5 +21,9 @@ static const Sig g_sigs[] = {
     { "TIPDRAW", "e8 ?? ?? ?? ?? 83 c4 0c 89 f8 83 c0 01 50 57 8b", 0 },   /* Steam 00531ccd */
     { "TIPWIDTH", "e8 ?? ?? ?? ?? 83 c4 04 01 45 f8 83 c7 01 3b 7d", 0 },   /* Steam 00531cef */
     { "REPLACENAME", "?? ?? 8b 45 08 ff 70 0c e8 ?? ?? ?? ?? 83 c4 0c 89 c3 53 e8 ?? ?? ?? ??", 8 },   /* Steam 00558cc8 */
+    { "PLAYSFX", "55 89 e5 83 ec 08 53 56 57 8b 75 08 56 e8 ?? ??", 0 },   /* Steam 0054a2e1 */
+    { "FINDGRP1", "f8 02 0f 94 c0 0f b6 c0 83 f8 00 0f 84 ?? ?? ?? ?? bb ?? ?? ?? ?? ?? ??", 8 },   /* Steam 0051afad */
+    { "FINDGRP2", "e8 ?? ?? ?? ?? 83 c4 0c 83 f8 ff 7e 05 bf 02 00", 0 },   /* Steam 00554fd8 */
+    { "FINDDEMON", "e8 ?? ?? ?? ?? 83 c4 0c 83 f8 ff 7e 05 bb 01 00", 0 },   /* Steam 005059db */
 };
-enum { S_DRAWTEXT, S_TEXTWIDTH, S_LOADFONT, S_READLINE, S_WRITELINE, S_READSTR, S_WRITESTR, S_READSTREAM, S_READSTREAM2, S_LOADTEXT, S_DIALOG, S_LINE, S_REPLACE, S_CALL_FROMSHORTS, S_CALL_CONTAINS, S_CALL_SLICE, S_TIPDRAW, S_TIPWIDTH, S_REPLACENAME, S_COUNT };
+enum { S_DRAWTEXT, S_TEXTWIDTH, S_LOADFONT, S_READLINE, S_WRITELINE, S_READSTR, S_WRITESTR, S_READSTREAM, S_READSTREAM2, S_LOADTEXT, S_DIALOG, S_LINE, S_REPLACE, S_CALL_FROMSHORTS, S_CALL_CONTAINS, S_CALL_SLICE, S_TIPDRAW, S_TIPWIDTH, S_REPLACENAME, S_PLAYSFX, S_FINDGRP1, S_FINDGRP2, S_FINDDEMON, S_COUNT };

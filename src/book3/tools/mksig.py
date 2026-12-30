@@ -61,6 +61,8 @@ SIGS = [
     # 呼び出し位置（行き先を読む／書き換える）
     ('CALL_FROMSHORTS', 0x55f4d0, None), ('CALL_CONTAINS', 0x4d9875, None), ('CALL_SLICE', 0x53208b, None),
     ('TIPDRAW', 0x531ccd, None), ('TIPWIDTH', 0x531cef, None), ('REPLACENAME', 0x558cc8, None),
+    # 効果音の関数の先頭／品名の部分一致で Find を直接呼ぶ所（投げる武器の絵: 直前の cmp eax, 0、頭の防具の絵: 最初の呼び出し、錬金に使える魔油）
+    ('PLAYSFX', 0x54a2e1, (0,)), ('FINDGRP1', 0x51afad, None), ('FINDGRP2', 0x554fd8, None), ('FINDDEMON', 0x5059db, None),
 ]
 
 def imm_at(va): return struct.unpack_from('<I', CODE, va - CVA)[0]
