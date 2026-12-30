@@ -15,6 +15,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <intrin.h>
 
 void proxy_init(void);
 
@@ -101,7 +102,8 @@ static int is_marker(uint16_t c) { return c == '^' || c == '&' || c == '*' || c 
 static int is_word(uint16_t c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '$' || (c >= 0xc0 && c <= 0xff); }
 
 /* 日本語の文字の間に改行目印の半角空白を入れる。色付きの語（^&*# で始まる語）は各文字に印を付け直す */
-/* color: exe の文字列だけ（^&*# が色指定）。データ側では * は段落区切りなので印を付け直さない */
+/* color: exe の文字列（^&*# が色指定）。データ側では * は段落区切りなので印を付け直さない。
+   ただし台本の質問の文には「&はい」のような色の語があるので、日本語の字の前の & だけは色の印として扱う */
 static int add_breaks(const uint16_t *in, int n, uint16_t *out, int color)
 {
     int i, o = 0;
@@ -113,7 +115,8 @@ static int add_breaks(const uint16_t *in, int n, uint16_t *out, int color)
         if (!color && c == '*' && o > 0 && out[o - 1] != ' ' && out[o - 1] != '\n' && out[o - 1] != '|' &&
             out[o - 1] != '"' && out[o - 1] != '(' && out[o - 1] != '*') out[o++] = ' ';
         if (c == ' ' || c == '|' || c == '\n') mark = 0;
-        else if (color && is_marker(c) && i + 1 < n && in[i + 1] != ' ' && in[i + 1] != '|' && !is_marker(in[i + 1])) {
+        else if (i + 1 < n && ((color && is_marker(c) && in[i + 1] != ' ' && in[i + 1] != '|' && !is_marker(in[i + 1])) ||
+                               (!color && c == '&' && is_wide(in[i + 1])))) {
             /* 色の印は語の頭でだけ効くので、日本語の途中にあれば前で区切る */
             if (i > 0 && in[i - 1] != ' ' && in[i - 1] != '|' && in[i - 1] != '\n' && !is_marker(in[i - 1])) out[o++] = ' ';
             mark = c;
@@ -330,6 +333,29 @@ static BBString *strip(BBString *s)
     if (o == s->length) return s;
     return gc_str(tmp, o);
 }
+/* 質問やお知らせの窓は「行のここまでの幅」を TextWidth で測り、その右に次の語を描く。行が「2 」のように半角＋空白で終わり、次の語が日本語で始まると、
+   測るときは空白が残るのに、語をつないだ行全体では strip() が空白を消すので、その次の語が重なる（「材料を2つ使わ」）。
+   測った直後（呼び出しの間隔が 0x1a か 0x1d バイト）に描く語なら、その空白の分だけ左に寄せる */
+static uint32_t g_pre_ra, g_pre_h; static int g_pre_n; static BBString *g_space;
+static int measure(BBString *s, uint32_t ra)
+{
+    int n;
+    g_pre_ra = 0;
+    if (s && (void *)s != BBNULL && s->clas == STRCLS && (n = s->length) >= 1 && s->buf[n - 1] == ' ' && !(n > 1 && is_wide(s->buf[n - 2]))) {
+        g_pre_ra = ra; g_pre_n = n; g_pre_h = hashw(s->buf, n);
+    }
+    return o_TextWidth(strip(s));
+}
+static float word_shift(BBString *s, uint32_t ra)
+{
+    uint32_t p = g_pre_ra;
+    g_pre_ra = 0;
+    if (!p || (ra - p != 0x1a && ra - p != 0x1d) || !s || (void *)s == BBNULL || s->clas != STRCLS || s->length < 1 || !is_wide(s->buf[0])) return 0;
+    if (s->length == g_pre_n && hashw(s->buf, s->length) == g_pre_h) return 0;   /* 測った文そのものを描く（中央ぞろえなど） */
+    /* TextWidth は 1 字ごとの幅を足すだけなので、末尾の空白の分は空白 1 個の幅と同じ。静的な文字列を今のフォントで測る（ゲームの文字列は作らない） */
+    if (!g_space) { static const uint16_t c = ' '; g_space = static_str(&c, 1); }
+    return (float)o_TextWidth(g_space);
+}
 #ifdef ESCJP_TEST
 /* テスト用: 描いた文字列を drawn.txt に記録する（J=日本語を含む: x y 幅 英文の幅 / A=英字だけ）。はみ出し・未訳の確認用 */
 static FILE *g_drawn;
@@ -375,11 +401,11 @@ static void log_draw(BBString *s, float x, float y)
     if (r) wen = o_TextWidth(latin_str(r->en, r->n));
     fprintf(g_drawn, "J\t%d\t%d\t%d\t%d\t", (int)x, (int)y, w, wen); put_u8(g_drawn, s); fputc('\n', g_drawn); fflush(g_drawn);
 }
-static void __cdecl hk_DrawText(BBString *s, float x, float y) { log_draw(s, x, y); o_DrawText(strip(s), x, y); }
+static void __cdecl hk_DrawText(BBString *s, float x, float y) { x -= word_shift(s, (uint32_t)_ReturnAddress()); log_draw(s, x, y); o_DrawText(strip(s), x, y); }
 #else
-static void __cdecl hk_DrawText(BBString *s, float x, float y) { o_DrawText(strip(s), x, y); }
+static void __cdecl hk_DrawText(BBString *s, float x, float y) { x -= word_shift(s, (uint32_t)_ReturnAddress()); o_DrawText(strip(s), x, y); }
 #endif
-static int __cdecl hk_TextWidth(BBString *s) { return o_TextWidth(strip(s)); }
+static int __cdecl hk_TextWidth(BBString *s) { return measure(s, (uint32_t)_ReturnAddress()); }
 int imgdiff_build(const char *gamedir, const char *diff, const char *name, const char *out);
 static int url_has(void *url, const char *k)
 {

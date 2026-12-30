@@ -408,6 +408,29 @@ static void log_draw(BBString *s, float x, float y, void *ra)
     if (g_calls) { fprintf(g_calls, "%p\t", ra); put_u8(g_calls, s); fputc('\n', g_calls); fflush(g_calls); }
 }
 #endif
+/* 質問やお知らせの窓は「行のここまでの幅」を TextWidth で測り、その右に次の語を描く。行が「2 」のように半角＋空白で終わり、次の語が日本語で始まると、
+   測るときは空白が残るのに、語をつないだ行全体では strip() が空白を消すので、その次の語が重なる（「材料を2つ使わ」）。
+   測った直後（呼び出しの間隔が 0x17 バイト）に描く語なら、その空白の分だけ左に寄せる */
+static uint32_t g_pre_ra, g_pre_h; static int g_pre_n; static BBString *g_space;
+static int measure(BBString *s, uint32_t ra)
+{
+    int n;
+    g_pre_ra = 0;
+    if (s && (void *)s != BBNULL && s->clas == STRCLS && (n = s->length) >= 1 && s->buf[n - 1] == ' ' && !(n > 1 && is_wide(s->buf[n - 2]))) {
+        g_pre_ra = ra; g_pre_n = n; g_pre_h = hashw(s->buf, n);
+    }
+    return o_TextWidth(strip(s));
+}
+static float word_shift(BBString *s, uint32_t ra)
+{
+    uint32_t p = g_pre_ra;
+    g_pre_ra = 0;
+    if (!p || ra - p != 0x17 || !s || (void *)s == BBNULL || s->clas != STRCLS || s->length < 1 || !is_wide(s->buf[0])) return 0;
+    if (s->length == g_pre_n && hashw(s->buf, s->length) == g_pre_h) return 0;   /* 測った文そのものを描く（中央ぞろえなど） */
+    /* TextWidth は 1 字ごとの幅を足すだけなので、末尾の空白の分は空白 1 個の幅と同じ。静的な文字列を今のフォントで測る（ゲームの文字列は作らない） */
+    if (!g_space) { static const uint16_t c = ' '; g_space = static_str(&c, 1); }
+    return (float)o_TextWidth(g_space);
+}
 /* 品物の説明（ツールチップ）は 1 文字ずつ描いて TextWidth(1 文字) だけ進む（Book II 0x553503 / 0x553522。Book III は RA_TIP_*）。
    日本語の後ろの区切りの空白は幅 0 にする（行全体を描くときに strip() で消しているのと同じ） */
 #define RA_TIP_DRAW  g_ra_tipdraw    /* 呼び出し位置（sigs TIPDRAW / TIPWIDTH）+5 */
@@ -419,12 +442,13 @@ static void __cdecl hk_DrawText(BBString *s, float x, float y)
 #ifdef ESCJP_TEST
     log_draw(s, x, y, _ReturnAddress());
 #endif
+    x -= word_shift(s, (uint32_t)_ReturnAddress());
     o_DrawText(strip(s), x, y);
 }
 static int __cdecl hk_TextWidth(BBString *s)
 {
     if ((uint32_t)_ReturnAddress() == RA_TIP_WIDTH && s && (void *)s != BBNULL && s->length == 1 && s->buf[0] == ' ' && is_wide(g_tip2)) return 0;
-    return o_TextWidth(strip(s));
+    return measure(s, (uint32_t)_ReturnAddress());
 }
 int imgdiff_build_mem(const uint8_t *src, int len, const char *diff, const char *out);
 static int url_has(void *url, const char *k)
