@@ -63,6 +63,8 @@ SIGS = [
     ('REPLACESITE', 0x57617d, None),
     # 品物の説明を 1 文字ずつ描く DrawText / TextWidth の呼び出し（戻り先 = 位置 + 5）
     ('TIPDRAW', 0x5534fe, None), ('TIPWIDTH', 0x55351d, None),
+    # 効果音の関数の先頭／品名の部分一致で Find を直接呼ぶ所（投げる武器の絵: 直前の cmp eax, 0、頭の防具の絵: 最初の呼び出し、錬金に使える魔油）
+    ('PLAYSFX', 0x569460, (0,)), ('FINDGRP1', 0x53ee48, None), ('FINDGRP2', 0x572429, None), ('FINDDEMON', 0x52b5e6, None),
 ]
 
 def imm_at(va): return struct.unpack_from('<I', CODE, va - CVA)[0]
